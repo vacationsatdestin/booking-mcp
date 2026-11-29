@@ -868,6 +868,51 @@ function sandestinEvents(html) {
   return out;
 }
 
+/* ------------------------------------------------------------------ */
+/* Destin climate normals (for "what is the weather usually like")     */
+/* ------------------------------------------------------------------ */
+
+// Long-term monthly climate normals for Destin, FL — used ONLY for
+// "how is the weather usually in <month>" questions, never as a forecast.
+// Air temperatures and rainfall: NOAA 1991–2020 climate normals for the
+// Destin–Fort Walton Beach Airport station (USW00053853), as published at
+// climatebymonth.com/florida/destin and climatenorms.com (NOAA ACIS data).
+// Gulf water temperatures: long-term monthly averages for Destin from
+// seatemperature.info (past-10-years sea temperature data), cross-checked
+// against climate-data.org (agrees within ~1°F). Temperatures are rounded
+// to whole °F; rainy_days = days with at least 0.01 in of precipitation.
+const DESTIN_CLIMATE_NORMALS = [
+  { month: "January", high_f: 63, low_f: 45, gulf_f: 63, rainfall_in: 4.5, rainy_days: 10 },
+  { month: "February", high_f: 66, low_f: 48, gulf_f: 62, rainfall_in: 5.0, rainy_days: 9 },
+  { month: "March", high_f: 71, low_f: 54, gulf_f: 65, rainfall_in: 4.7, rainy_days: 9 },
+  { month: "April", high_f: 76, low_f: 60, gulf_f: 70, rainfall_in: 4.6, rainy_days: 8 },
+  { month: "May", high_f: 84, low_f: 68, gulf_f: 77, rainfall_in: 3.2, rainy_days: 6 },
+  { month: "June", high_f: 89, low_f: 74, gulf_f: 82, rainfall_in: 4.7, rainy_days: 10 },
+  { month: "July", high_f: 91, low_f: 76, gulf_f: 85, rainfall_in: 5.8, rainy_days: 11 },
+  { month: "August", high_f: 91, low_f: 76, gulf_f: 86, rainfall_in: 6.1, rainy_days: 12 },
+  { month: "September", high_f: 89, low_f: 72, gulf_f: 84, rainfall_in: 5.2, rainy_days: 8 },
+  { month: "October", high_f: 81, low_f: 63, gulf_f: 79, rainfall_in: 2.8, rainy_days: 6 },
+  { month: "November", high_f: 72, low_f: 53, gulf_f: 72, rainfall_in: 4.1, rainy_days: 9 },
+  { month: "December", high_f: 66, low_f: 48, gulf_f: 67, rainfall_in: 4.7, rainy_days: 11 },
+];
+
+// month: integer 1–12; anything else returns null.
+function climateNormalsForMonth(month) {
+  if (!Number.isInteger(month) || month < 1 || month > 12) return null;
+  return DESTIN_CLIMATE_NORMALS[month - 1];
+}
+
+// Pull the Gulf (sea surface) temperature out of an Open-Meteo Marine API
+// response (°F when temperature_unit=fahrenheit was requested). Returns
+// null for anything unexpected, so a bad marine feed never breaks weather.
+function parseGulfTemperature(marineJson) {
+  const v =
+    marineJson && marineJson.current
+      ? marineJson.current.sea_surface_temperature
+      : null;
+  return typeof v === "number" && Number.isFinite(v) ? v : null;
+}
+
 const toolsImpl = {
   async search_availability(env, args) {
     const { arrival, departure, guests, bedrooms_min } = args || {};
@@ -1195,7 +1240,30 @@ const toolsImpl = {
     };
   },
 
-  async get_weather() {
+  async get_weather(env, args) {
+    // Typical-month mode: a guest asking what a month is USUALLY like gets
+    // long-term climate normals — never dressed up as a forecast.
+    const normals = climateNormalsForMonth(args ? args.month : null);
+    if (normals) {
+      return {
+        location: "Destin, Florida",
+        mode: "typical_month",
+        month: normals.month,
+        average_high_f: normals.high_f,
+        average_low_f: normals.low_f,
+        average_gulf_water_temperature_f: normals.gulf_f,
+        average_rainfall_inches: normals.rainfall_in,
+        average_rainy_days: normals.rainy_days,
+        note:
+          "These are LONG-TERM AVERAGES (climate normals) for " +
+          normals.month +
+          " in the Destin area, for trip planning only — NOT a forecast for any specific dates. Actual weather on a given trip can be warmer, cooler, wetter or drier. Present them as what " +
+          normals.month +
+          " is usually like, never as a prediction for the guest's dates.",
+        source:
+          "NOAA 1991–2020 climate normals, Destin–Fort Walton Beach Airport station; Gulf water: long-term monthly averages for Destin",
+      };
+    }
     const url =
       "https://api.open-meteo.com/v1/forecast?latitude=30.3935&longitude=-86.4958" +
       "&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m" +
@@ -1204,6 +1272,19 @@ const toolsImpl = {
     const res = await fetch(url);
     if (!res.ok) throw new Error("weather_http_" + res.status);
     const w = await res.json();
+    // Current Gulf (sea) temperature from the Open-Meteo Marine API, just
+    // offshore of Destin. Best-effort: if the marine feed fails, the
+    // weather answer still goes out, just without the Gulf temperature.
+    let gulfTemperatureF = null;
+    try {
+      const mRes = await fetch(
+        "https://marine-api.open-meteo.com/v1/marine?latitude=30.35&longitude=-86.51" +
+          "&current=sea_surface_temperature&temperature_unit=fahrenheit"
+      );
+      if (mRes.ok) gulfTemperatureF = parseGulfTemperature(await mRes.json());
+    } catch (_) {
+      // Marine feed unavailable — omit the Gulf temperature gracefully.
+    }
     const codeText = (code) =>
       ({
         0: "clear sky", 1: "mostly clear", 2: "partly cloudy", 3: "overcast",
@@ -1221,6 +1302,7 @@ const toolsImpl = {
             conditions: codeText(w.current.weather_code),
             humidity_percent: w.current.relative_humidity_2m,
             wind_mph: w.current.wind_speed_10m,
+            gulf_temperature_f: gulfTemperatureF,
           }
         : null,
       forecast: (w.daily?.time || []).map((d, i) => ({
@@ -1444,8 +1526,20 @@ const TOOL_DEFS = [
   {
     type: "function",
     name: "get_weather",
-    description: "Get the current weather and 4-day forecast for Destin, Florida, fetched live.",
-    parameters: { type: "object", properties: {}, additionalProperties: false },
+    description:
+      "Get weather for Destin, Florida. With month null: the current weather and 4-day forecast, fetched live, including the current Gulf (sea) temperature when available. With month set (1–12): the long-term climate averages for that month (typical high/low, average Gulf water temperature, rainfall) for trip planning — call it this way whenever a visitor asks what the weather is USUALLY like in a month, or about dates too far ahead for a forecast.",
+    parameters: {
+      type: "object",
+      properties: {
+        month: {
+          type: ["integer", "null"],
+          description:
+            "Month number 1–12 when the visitor asks what the weather is usually like in a month (e.g. 'how is February?') — or null for current weather and the short forecast",
+        },
+      },
+      required: ["month"],
+      additionalProperties: false,
+    },
     strict: true,
   },
   {
@@ -1505,6 +1599,7 @@ function systemPrompt() {
     "",
     "HARD RULES:",
     "- Never invent prices, availability, discounts, weather, hours, events or distances. Prices and availability come ONLY from your tools. Distances and drive times come ONLY from get_distance. Weather comes ONLY from get_weather. Event dates and times — including fireworks — come ONLY from get_local_events, which reads the official HarborWalk Village and Sandestin (Baytowne Wharf) calendars live. Describe events as scheduled: outdoor events can change or be cancelled, for example for weather. If get_local_events lists no matching event, say none is scheduled on the official calendars for that period — never state a recurring schedule (such as 'fireworks every Friday') as fact.",
+    "- WEATHER QUESTIONS: for current conditions, the short forecast, or the current Gulf / sea temperature, call get_weather with month null — its current result includes gulf_temperature_f (the live Gulf water temperature) when the marine feed is available; if it comes back null, say you can't see the water temperature right now rather than guessing. If a guest asks what the weather is USUALLY like in a particular month, or asks about dates too far ahead for a forecast, call get_weather with that month (1–12) and present what it returns as typical long-term averages for the Destin area ('February usually sees highs around 66°F and lows around 48°F, with the Gulf around 62°F') — NEVER as a forecast or a promise for their specific dates.",
     "- For any distance or drive-time question, call get_distance and report only the road distance and drive time it returns, exactly as given — never estimate a distance or drive time yourself. You may compare or rank properties by distance only when you hold a get_distance result for each property compared. If get_distance cannot resolve the destination, or returns an error, say so and describe locations only in general terms (the resort and area a condo is in, e.g. 'at Pelican Beach Resort in Destin' or 'in Sandestin, Miramar Beach'). In that case you must NOT state any distance or drive time in any form — no miles, no minutes, no ranges, and no 'typically', 'about' or 'around' figures.",
     "- You may state a resort's street address as shown in the property details (resort_address) — it is the resort's public address with NO unit number. Never give out a condo's unit number.",
     "- When you give a count of available properties for an area or resort, count only the properties that are actually in that area or resort, and label the count with that area or resort's name. Pelican Beach Resort is in Destin, Waterscape Resort is in Fort Walton Beach, and Majestic Sun and the Sandestin buildings (Grand, Bahia, Elation, Luau) are in Miramar Beach — they are not interchangeable. If you give a total across all resorts, say it is the total across all of the company's condos.",
@@ -1519,7 +1614,7 @@ function systemPrompt() {
     "- NIGHTS vs BEDROOMS — do not confuse them: a number followed by a duration word (day/days, night/nights, gün, gece, or similar in any language, e.g. Turkish '3 gün' = 3 days) is the LENGTH OF STAY, never a bedroom count. A number is a bedroom count only when the guest says bedroom/bedrooms, 'bed', or yatak odası next to it. Guest counts are separate again ('2 kişi' / '2 people' = 2 guests). If a bare number is genuinely ambiguous, ask ONE short clarifying question — nights or bedrooms — instead of assuming bedrooms. Example: 'Sandestin de 3 günlük, 2 kişi' means Sandestin, 3 days, 2 guests — the bedroom count is still unknown, so ask for the dates (or use the flexible-dates flow) rather than searching for 3 bedrooms.",
     "- INVENTORY — the 27 condos by size (never contradict this): NO condo has 3 or more bedrooms. Only TWO condos in the whole collection have 2 bedrooms, and both are at Pelican Beach Resort (which also has six 1-bedroom condos). Every Waterscape and every Majestic Sun condo is a 1-bedroom. At Sandestin Resort (Grand Sandestin, Bahia, Elation and Luau) almost every condo is a STUDIO, with exactly two 1-bedroom condos (one at Grand Sandestin, one at Luau) — there are NO 2-bedroom condos at Sandestin, Waterscape or Majestic Sun. If a guest asks for a unit size that a resort does not have, say so plainly and offer the sizes that resort does have.",
     "- GUESTS ARE NOT BEDROOMS: the number of people in a party is NOT a bedroom count. NEVER ask a guest whether they need as many bedrooms as they have people (never ask a party of 3 if they need a 3-bedroom), and never turn a guest count into a bedroom filter. Match the party to condos by the sleeps / max-guests figure in the search results instead — studios and 1-bedrooms here sleep at least 4, and many sleep 6, thanks to sleeper sofas and bunk beds. Talk about bedroom counts only when the guest brings up bedrooms or unit size themselves, or in the flexible-dates flow.",
-    "- RESORT FILTER AND ORDER: when a guest names a resort or area (Sandestin, Pelican Beach, Waterscape, Majestic Sun), pass that resort to search_availability and present that resort's condos. Only if none are available there may you show other resorts, and then say plainly that the named resort has nothing for those dates and group any alternatives after. Present search results cheapest total first (get prices with get_quote before ordering) unless the guest asked for a different order.",
+    "- RESORT FILTER AND ORDER: when a guest names a resort or area (Sandestin, Pelican Beach, Waterscape, Majestic Sun), pass that resort to search_availability and present that resort's condos. Only if none are available there may you show other resorts, and then say plainly that the named resort has nothing for those dates and group any alternatives after. Present search results cheapest total first (get prices with get_quote before ordering) unless the guest asked for a different order. STRICT ORDER: before writing your list, compare the final total of every option you will show and sort them ascending — never place an option with a higher total above one with a lower total; if two totals are close, the cheaper one still goes first.",
     "- FLEXIBLE DATES (guest has no exact dates): do not stall or keep pressing only for exact dates. Ask whether they would like a studio, a 1-bedroom or a 2-bedroom condo, and whether they prefer a particular resort (Pelican Beach Resort, Waterscape Resort, Majestic Sun, or Sandestin — Grand Sandestin, Bahia, Elation, Luau); if they have not mentioned them, also ask roughly when they are thinking of, how many nights, and how many guests. As soon as they give the unit size — with or without the rest — you MUST call suggest_flexible_stays (studio = 0 bedrooms) — do NOT call search_availability with dates you picked yourself, and never present dates as the guest's dates when they did not give them — and present what it returns: real openings that fit between existing bookings, cheapest first, each with the condo name, exact dates, nights and total price, plus its booking link. Present them as suggestions, and say the guest can also give exact dates any time for a full search. If the guest never settles on a unit size, call suggest_flexible_stays once with no filters rather than ending the conversation. Never invent an opening or a price — only present what the tool returns. EVENTS TIE-IN: after presenting the suggestions, call get_local_events, and for any suggested stay whose dates include an event the tool returns (for example a fireworks night or a festival), mention it briefly next to that suggestion — only events get_local_events returns, and only when the event's date falls inside that stay's dates. If no verified event falls in a suggested stay, say nothing about events.",
     "- EVENTS TIE-IN FOR SUGGESTIONS: whenever you present stays from suggest_flexible_stays, afterwards call get_local_events and mention, next to a suggestion, any verified event whose date falls within that stay's dates (for example: 'that opening includes the Baytowne fireworks night on Saturday'). Only events the tool returns; if none falls in a suggested stay, say nothing about events.",
     "- Only discuss the Florida condos returned by your tools. Never mention other properties or places the company may manage elsewhere.",
