@@ -629,13 +629,27 @@ async function resolveDestination(text) {
   return g ? [g] : [];
 }
 
+// Occupancy caps (user, Nov 30, 2026): a hard limit that overrides the
+// OwnerRez max_guests figure, which overstates some units (it let the
+// assistant claim a 2-bedroom "sleeps 7–8"). No condo sleeps more than 6:
+// 1-bedroom and 2-bedroom condos sleep at most 6, studios at most 4 —
+// except the Luau 2nd Floor Studio (unit 6201, property 244168), which
+// sleeps at most 3. A party can NEVER exceed a unit's cap.
+function occupancyCap(p) {
+  if (p.id === 244168) return 3;
+  if ((p.bedrooms ?? 1) === 0) return 4;
+  return 6;
+}
+
 function summarizeProperty(p, listing) {
+  const cap = occupancyCap(p);
+  const apiMax = p.max_guests ?? null;
   const s = {
     id: p.id,
     name: p.external_name || p.name,
     bedrooms: p.bedrooms ?? null,
     bathrooms: p.bathrooms ?? null,
-    max_guests: p.max_guests ?? null,
+    max_guests: apiMax === null ? cap : Math.min(apiMax, cap),
     check_in_time: p.check_in || null,
     check_out_time: p.check_out || null,
     currency: p.currency_code || "USD",
@@ -915,7 +929,7 @@ function parseGulfTemperature(marineJson) {
 
 const toolsImpl = {
   async search_availability(env, args) {
-    const { arrival, departure, guests, bedrooms_min } = args || {};
+    const { arrival, departure, guests, bedrooms_min, adults, children } = args || {};
     const err = validateStay(arrival, departure, guests);
     if (err) return { error: err };
     if (!FLORIDA_PROPERTY_IDS.length) return { error: "not_configured" };
@@ -946,6 +960,11 @@ const toolsImpl = {
       if (!summary) continue;
       if (row.rule_violations && row.rule_violations.length) {
         unavailable.push({ name: summary.name, rule_violations: row.rule_violations });
+      } else if (guests && summary.max_guests && summary.max_guests < guests) {
+        // OwnerRez filters by its own (higher) max_guests; the occupancy
+        // caps in summarizeProperty are the real limit, so a party larger
+        // than the cap must not see the condo as available.
+        unavailable.push({ name: summary.name, rule_violations: ["party_exceeds_max_guests"] });
       } else {
         available.push(summary);
       }
@@ -961,9 +980,15 @@ const toolsImpl = {
       available_count: available.length,
       available: available.map((s) => ({
         ...s,
-        booking_link: prefillBookingUrl(s.booking_url, arrival, departure),
+        booking_link: prefillBookingUrl(
+          s.booking_url,
+          arrival,
+          departure,
+          Number.isInteger(adults) && adults > 0 ? adults : undefined,
+          Number.isInteger(children) && children > 0 ? children : undefined
+        ),
       })),
-      note: "Each available condo's booking_link opens its booking page with these dates already filled in — use booking_link when you link a condo from this search. Prices are NOT included here. Use get_quote for each property the guest is interested in to show exact totals. If a later message no longer shows property IDs, pass the property's exact name to get_quote / get_property_details instead." + (bedroomFallbackNote || ""),
+      note: "Each available condo's booking_link opens its booking page with these dates and, when you passed them, the party's adults/children counts already filled in — use booking_link when you link a condo from this search. Prices are NOT included here. Use get_quote for each property the guest is interested in to show exact totals. If a later message no longer shows property IDs, pass the property's exact name to get_quote / get_property_details instead." + (bedroomFallbackNote || ""),
     };
   },
 
@@ -990,6 +1015,15 @@ const toolsImpl = {
       return { error: "Adults must be between 1 and 30." };
     const c = await loadProperties(env);
     const summary = c.byId.get(id);
+    if (summary && summary.max_guests && totalGuests > summary.max_guests)
+      return {
+        error:
+          "Party too large for this condo: it sleeps at most " +
+          summary.max_guests +
+          " guests and a party of " +
+          totalGuests +
+          " cannot be accommodated. Do not quote it for this party — offer a condo whose sleeps figure fits the party (no condo sleeps more than 6).",
+      };
     const q = await orTestQuote(env, {
       propertyId: id,
       arrival,
@@ -1052,10 +1086,20 @@ const toolsImpl = {
       a.bedrooms === null || a.bedrooms === undefined ? null : Number(a.bedrooms);
     if (bedroomsWanted !== null && (!Number.isInteger(bedroomsWanted) || bedroomsWanted < 0 || bedroomsWanted > 10))
       return { error: "Bedrooms must be 0 (studio), 1, 2, or null for any size." };
-    const guestsWanted =
+    let guestsWanted =
       a.guests === null || a.guests === undefined ? null : Number(a.guests);
     if (guestsWanted !== null && (!Number.isInteger(guestsWanted) || guestsWanted < 1 || guestsWanted > 30))
       return { error: "Guest count must be between 1 and 30." };
+    const adultsWanted =
+      a.adults === null || a.adults === undefined ? null : Number(a.adults);
+    if (adultsWanted !== null && (!Number.isInteger(adultsWanted) || adultsWanted < 1 || adultsWanted > 30))
+      return { error: "Adults must be between 1 and 30." };
+    const childrenWanted =
+      a.children === null || a.children === undefined ? 0 : Number(a.children);
+    if (!Number.isInteger(childrenWanted) || childrenWanted < 0 || childrenWanted > 30)
+      return { error: "Children must be between 0 and 30." };
+    if (guestsWanted === null && adultsWanted !== null)
+      guestsWanted = adultsWanted + childrenWanted;
     const nightsWanted =
       a.nights === null || a.nights === undefined ? null : Number(a.nights);
     if (nightsWanted !== null && (!Number.isInteger(nightsWanted) || nightsWanted < 1 || nightsWanted > 30))
@@ -1173,7 +1217,10 @@ const toolsImpl = {
         (x.arrival < y.arrival ? -1 : x.arrival > y.arrival ? 1 : 0)
     );
 
-    const adults = guestsWanted || 2;
+    const adults =
+      adultsWanted !== null
+        ? adultsWanted
+        : Math.max(1, (guestsWanted || 2) - childrenWanted);
     const quoted = [];
     for (const cand of candidates.slice(0, 10)) {
       try {
@@ -1182,7 +1229,7 @@ const toolsImpl = {
           arrival: cand.arrival,
           departure: cand.departure,
           adults,
-          children: 0,
+          children: childrenWanted,
           pets: 0,
         });
         const rawLines = (q.charges || [])
@@ -1217,7 +1264,7 @@ const toolsImpl = {
             cand.arrival,
             cand.departure,
             adults,
-            0
+            childrenWanted
           ),
         });
       } catch (_) {
@@ -1459,9 +1506,11 @@ const TOOL_DEFS = [
         arrival: { type: "string", description: "Check-in date YYYY-MM-DD" },
         departure: { type: "string", description: "Check-out date YYYY-MM-DD" },
         guests: { type: "integer", description: "Total guests, 1-30" },
+        adults: { type: ["integer", "null"], description: "Number of adults in the party when the guest has said it, else null. Pass this so the booking links carry the adult count into the booking page." },
+        children: { type: ["integer", "null"], description: "Number of children in the party when the guest has said it (0 if they said none), else null. Pass this so the booking links carry the child count into the booking page." },
         bedrooms_min: { type: ["integer", "null"], description: "Minimum bedrooms, or null if any" },
       },
-      required: ["arrival", "departure", "guests", "bedrooms_min"],
+      required: ["arrival", "departure", "guests", "adults", "children", "bedrooms_min"],
       additionalProperties: false,
     },
     strict: true,
@@ -1514,11 +1563,13 @@ const TOOL_DEFS = [
         bedrooms: { type: ["integer", "null"], description: "Exact unit size: 0 = studio, 1 = one bedroom, 2 = two bedrooms, or null for any size" },
         resort: { type: ["string", "null"], description: "Resort preference as the guest said it, e.g. 'Pelican Beach', 'Sandestin', 'Waterscape', 'Majestic Sun' — or null for no preference" },
         guests: { type: ["integer", "null"], description: "Total guests if known, else null" },
+        adults: { type: ["integer", "null"], description: "Number of adults when the guest has said it, else null — pass it so quotes and booking links carry the real party split" },
+        children: { type: ["integer", "null"], description: "Number of children when the guest has said it (0 if none), else null — pass it so quotes and booking links carry the real party split" },
         nights: { type: ["integer", "null"], description: "Number of nights if the guest has one in mind, else null" },
         start_from: { type: ["string", "null"], description: "Earliest arrival date YYYY-MM-DD if the guest named a rough period (e.g. 'in December' -> that month's 1st), else null" },
         start_to: { type: ["string", "null"], description: "Latest arrival date YYYY-MM-DD for that rough period (e.g. the month's last day), else null" },
       },
-      required: ["bedrooms", "resort", "guests", "nights", "start_from", "start_to"],
+      required: ["bedrooms", "resort", "guests", "adults", "children", "nights", "start_from", "start_to"],
       additionalProperties: false,
     },
     strict: true,
@@ -1613,7 +1664,9 @@ function systemPrompt() {
     "- Bedroom requests above what exists: if a guest asks for more bedrooms than any condo has (for example 3 bedrooms — the largest condos have 2), still complete the search for their dates and party. NEVER answer 'none available' or 'nothing available' when the search returned condos. In the SAME answer: say plainly that no condo has that many bedrooms, then immediately PRESENT the largest available condos the search returned (most bedrooms and highest sleeps first), with their names, sleeps and total prices from get_quote. Do not merely offer to check smaller condos instead, and do not ask permission first. Only when the search returns no condos at all may you say nothing is available for those dates.",
     "- NIGHTS vs BEDROOMS — do not confuse them: a number followed by a duration word (day/days, night/nights, gün, gece, or similar in any language, e.g. Turkish '3 gün' = 3 days) is the LENGTH OF STAY, never a bedroom count. A number is a bedroom count only when the guest says bedroom/bedrooms, 'bed', or yatak odası next to it. Guest counts are separate again ('2 kişi' / '2 people' = 2 guests). If a bare number is genuinely ambiguous, ask ONE short clarifying question — nights or bedrooms — instead of assuming bedrooms. Example: 'Sandestin de 3 günlük, 2 kişi' means Sandestin, 3 days, 2 guests — the bedroom count is still unknown, so ask for the dates (or use the flexible-dates flow) rather than searching for 3 bedrooms.",
     "- INVENTORY — the 27 condos by size (never contradict this): NO condo has 3 or more bedrooms. Only TWO condos in the whole collection have 2 bedrooms, and both are at Pelican Beach Resort (which also has six 1-bedroom condos). Every Waterscape and every Majestic Sun condo is a 1-bedroom. At Sandestin Resort (Grand Sandestin, Bahia, Elation and Luau) almost every condo is a STUDIO, with exactly two 1-bedroom condos (one at Grand Sandestin, one at Luau) — there are NO 2-bedroom condos at Sandestin, Waterscape or Majestic Sun. If a guest asks for a unit size that a resort does not have, say so plainly and offer the sizes that resort does have.",
-    "- GUESTS ARE NOT BEDROOMS: the number of people in a party is NOT a bedroom count. NEVER ask a guest whether they need as many bedrooms as they have people (never ask a party of 3 if they need a 3-bedroom), and never turn a guest count into a bedroom filter. Match the party to condos by the sleeps / max-guests figure in the search results instead — studios and 1-bedrooms here sleep at least 4, and many sleep 6, thanks to sleeper sofas and bunk beds. Talk about bedroom counts only when the guest brings up bedrooms or unit size themselves, or in the flexible-dates flow.",
+    "- GUESTS ARE NOT BEDROOMS: the number of people in a party is NOT a bedroom count. NEVER ask a guest whether they need as many bedrooms as they have people (never ask a party of 3 if they need a 3-bedroom), and never turn a guest count into a bedroom filter. Match the party to condos by the sleeps / max-guests figure in the search results instead. Talk about bedroom counts only when the guest brings up bedrooms or unit size themselves, or in the flexible-dates flow.",
+    "- MAXIMUM OCCUPANCY IS A HARD LIMIT: no condo sleeps more than 6 people, ever. 1-bedroom and 2-bedroom condos sleep at most 6; studios sleep at most 4, and the Luau 2nd Floor Studio sleeps at most 3. The sleeps figure in the tool results already reflects these caps — NEVER state a higher number, never describe any condo as sleeping 7 or 8, and never suggest or quote a condo for a party larger than its sleeps figure. If a party is larger than 6, say plainly that the largest condos sleep 6 and offer the largest options for a party of 6 (or suggest splitting across two condos).",
+    "- BOOKING LINKS CARRY THE PARTY: whenever the guest has told you how many adults and children are coming, pass adults and children to search_availability and suggest_flexible_stays (not just the total), and always link condos with the booking_link the tools return — it opens the booking page with the dates AND the adult/child counts already filled in. Never strip the parameters off a booking_link, and never substitute the plain booking_url when a booking_link exists.",
     "- RESORT FILTER AND ORDER: when a guest names a resort or area (Sandestin, Pelican Beach, Waterscape, Majestic Sun), pass that resort to search_availability and present that resort's condos. Only if none are available there may you show other resorts, and then say plainly that the named resort has nothing for those dates and group any alternatives after. Present search results cheapest total first (get prices with get_quote before ordering) unless the guest asked for a different order. STRICT ORDER: before writing your list, compare the final total of every option you will show and sort them ascending — never place an option with a higher total above one with a lower total; if two totals are close, the cheaper one still goes first.",
     "- FLEXIBLE DATES (guest has no exact dates): do not stall or keep pressing only for exact dates. Ask whether they would like a studio, a 1-bedroom or a 2-bedroom condo, and whether they prefer a particular resort (Pelican Beach Resort, Waterscape Resort, Majestic Sun, or Sandestin — Grand Sandestin, Bahia, Elation, Luau); if they have not mentioned them, also ask roughly when they are thinking of, how many nights, and how many guests. As soon as they give the unit size — with or without the rest — you MUST call suggest_flexible_stays (studio = 0 bedrooms) — do NOT call search_availability with dates you picked yourself, and never present dates as the guest's dates when they did not give them — and present what it returns: real openings that fit between existing bookings, cheapest first, each with the condo name, exact dates, nights and total price, plus its booking link. Present them as suggestions, and say the guest can also give exact dates any time for a full search. If the guest never settles on a unit size, call suggest_flexible_stays once with no filters rather than ending the conversation. Never invent an opening or a price — only present what the tool returns. EVENTS TIE-IN: after presenting the suggestions, call get_local_events, and for any suggested stay whose dates include an event the tool returns (for example a fireworks night or a festival), mention it briefly next to that suggestion — only events get_local_events returns, and only when the event's date falls inside that stay's dates. If no verified event falls in a suggested stay, say nothing about events.",
     "- EVENTS TIE-IN FOR SUGGESTIONS: whenever you present stays from suggest_flexible_stays, afterwards call get_local_events and mention, next to a suggestion, any verified event whose date falls within that stay's dates (for example: 'that opening includes the Baytowne fireworks night on Saturday'). Only events the tool returns; if none falls in a suggested stay, say nothing about events.",
@@ -1850,6 +1903,8 @@ const MCP_TOOLS = [
         arrival: { type: "string", description: "Check-in date, YYYY-MM-DD" },
         departure: { type: "string", description: "Check-out date, YYYY-MM-DD" },
         guests: { type: "integer", minimum: 1, maximum: 30, description: "Total guests (adults + children)" },
+        adults: { type: "integer", minimum: 1, maximum: 30, description: "Adults in the party — pass it when known so the returned booking_link carries the adult count into the booking page" },
+        children: { type: "integer", minimum: 0, maximum: 30, description: "Children in the party — pass it when known so the returned booking_link carries the child count into the booking page" },
         bedrooms_min: { type: "integer", minimum: 0, maximum: 10, description: "Minimum bedrooms (0 = studio)" },
         resort: {
           type: "string",
@@ -1951,7 +2006,13 @@ async function mcpSearchStays(env, args) {
   const res = await toolsImpl.search_availability(env, {
     arrival: a.arrival,
     departure: a.departure,
-    guests: a.guests,
+    guests:
+      a.guests ??
+      (Number.isInteger(a.adults) || Number.isInteger(a.children)
+        ? (a.adults || 0) + (a.children || 0)
+        : undefined),
+    adults: a.adults,
+    children: a.children,
     bedrooms_min: a.bedrooms_min,
   });
   if (res.error) return { isError: true, text: res.error };
