@@ -1,0 +1,232 @@
+<script type="text/javascript" src="https://sealserver.trustwave.com/seal.js?code=ce1137e576f44664b67d68f924116dd8"></script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "LodgingBusiness",
+  "name": "Vacations At Destin",
+  "url": "https://www.vacationsatdestin.com",
+  "email": "bookings@vacationsatdestin.com",
+  "description": "Vacations At Destin is a family-owned vacation rental company offering 27 condos across Pelican Beach Resort, Waterscape Resort, Majestic Sun at Seascape Resort, and Sandestin Golf and Beach Resort in the Destin and Fort Walton Beach, Florida area.",
+  "aggregateRating": {
+    "@type": "AggregateRating",
+    "ratingValue": "5",
+    "bestRating": "5",
+    "reviewCount": "5639"
+  }
+}
+</script>
+<!-- Vacations At Destin — AI Booking Assistant widget (v2: photo launcher + teaser, Nov 25, 2026)
+     Paste into OwnerRez: Settings → Hosted Websites → Website →
+     Theme & Layout → Head. Do not remove other Head content. -->
+<script>
+(function () {
+  var WORKER_CHAT_URL = "https://proud-boat-e477.tufan-beyatli.workers.dev/chat";
+  // Replaced at install time with the OwnerRez-hosted URL of mr-destina.png.
+  var AVATAR_URL = "https://uc.orez.io/f/8b9dddd2e9de43698b289847223cb24f";
+  var BRAND = { navy: "#0b3c5d", teal: "#12809c", sand: "#f4a259", bg: "#ffffff", soft: "#eef6f9" };
+
+  var style = document.createElement("style");
+  style.textContent = [
+    ".vadc-btn{position:fixed;right:20px;bottom:20px;z-index:99990;width:64px;height:64px;border-radius:50%;border:none;background:#fff;cursor:pointer;box-shadow:0 6px 20px rgba(0,0,0,.28);padding:0}",
+    ".vadc-btn img{width:64px;height:64px;border-radius:50%;object-fit:cover;display:block;border:3px solid #fff;box-sizing:border-box}",
+    ".vadc-dot{position:absolute;border-radius:50%;background:#22c55e;border:2px solid #fff}",
+    ".vadc-btn .vadc-dot{right:1px;bottom:1px;width:15px;height:15px}",
+    ".vadc-teaser{position:fixed;right:98px;bottom:30px;z-index:99990;max-width:262px;background:#fff;color:#17323f;border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.25);padding:12px 30px 12px 14px;font-size:14px;line-height:1.45;display:none;cursor:pointer;border:1px solid rgba(11,60,93,.12)}",
+    ".vadc-teaser.vadc-show{display:block}",
+    ".vadc-teaser b{color:" + BRAND.navy + "}",
+    ".vadc-badge{position:absolute;top:-9px;right:-9px;width:22px;height:22px;border-radius:50%;background:#e02424;color:#fff;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;border:2px solid #fff}",
+    ".vadc-teaser-x{position:absolute;top:2px;right:6px;background:transparent;border:none;color:#7b93a0;font-size:17px;line-height:1;cursor:pointer;padding:2px}",
+    ".vadc-avatar-wrap{position:relative;display:inline-block}",
+    ".vadc-avatar-wrap .vadc-dot{right:1px;bottom:3px;width:16px;height:16px}",
+    ".vadc-panel{position:fixed;right:20px;bottom:92px;z-index:99990;width:380px;max-width:calc(100vw - 32px);height:560px;max-height:calc(100dvh - 120px);background:" + BRAND.bg + ";border-radius:16px;box-shadow:0 12px 40px rgba(0,0,0,.30);display:none;flex-direction:column;overflow:hidden;font-family:inherit;border:1px solid rgba(11,60,93,.15)}",
+    ".vadc-panel.vadc-open{display:flex}",
+    ".vadc-head{background:" + BRAND.navy + ";color:#fff;padding:14px 16px;display:flex;align-items:flex-start;gap:10px}",
+    ".vadc-head .vadc-title{font-size:16px;font-weight:700;line-height:1.25;margin:0}",
+    ".vadc-head .vadc-sub{font-size:12.5px;opacity:.85;margin:2px 0 0}",
+    ".vadc-close{margin-left:auto;background:transparent;border:none;color:#fff;font-size:24px;line-height:1;cursor:pointer;padding:0 2px}",
+    ".vadc-avatar{display:block;width:64px;height:64px;border-radius:50%;object-fit:cover;border:2px solid rgba(255,255,255,.75);margin-top:10px}",
+    ".vadc-msgs{flex:1;overflow-y:auto;padding:14px;background:" + BRAND.soft + ";display:flex;flex-direction:column;gap:10px}",
+    ".vadc-msg{max-width:86%;padding:10px 12px;border-radius:14px;font-size:14.5px;line-height:1.45;white-space:pre-wrap;word-wrap:break-word}",
+    ".vadc-msg a{color:" + BRAND.teal + ";font-weight:600}",
+    ".vadc-bot{background:#fff;border:1px solid rgba(11,60,93,.10);border-bottom-left-radius:4px;align-self:flex-start;color:#17323f}",
+    ".vadc-user{background:" + BRAND.navy + ";color:#fff;border-bottom-right-radius:4px;align-self:flex-end}",
+    ".vadc-typing{align-self:flex-start;background:#fff;border:1px solid rgba(11,60,93,.10);border-radius:14px;padding:10px 14px;font-size:14px;color:#5b7684}",
+    ".vadc-form{display:flex;gap:8px;padding:10px;background:#fff;border-top:1px solid rgba(11,60,93,.12)}",
+    ".vadc-input{flex:1;border:1px solid #c8d8e0;border-radius:10px;padding:10px 12px;font-size:14.5px;font-family:inherit;resize:none;max-height:90px}",
+    ".vadc-send{background:" + BRAND.sand + ";color:#40260a;border:none;border-radius:10px;padding:0 16px;font-weight:700;font-size:14.5px;cursor:pointer}",
+    ".vadc-send:disabled{opacity:.5;cursor:default}",
+    ".vadc-note{font-size:11px;color:#7b93a0;text-align:center;padding:0 10px 8px;background:#fff}",
+    "@media (max-width:480px){.vadc-panel{right:8px;left:8px;width:auto;bottom:88px;max-height:calc(100dvh - 104px)}.vadc-btn{right:14px;bottom:14px}.vadc-teaser{right:88px;bottom:24px;max-width:208px}}"
+  ].join("\n");
+  document.head.appendChild(style);
+
+  function init() {
+  var btn = document.createElement("button");
+  btn.className = "vadc-btn";
+  btn.setAttribute("aria-label", "Chat with Vacations At Destin");
+  btn.innerHTML =
+    '<img alt="Mr Destina" src="' + AVATAR_URL + '" onerror="this.parentNode.style.background=\'#0b3c5d\';this.remove()"><span class="vadc-dot"></span>';
+
+  var panel = document.createElement("div");
+  panel.className = "vadc-panel";
+  panel.setAttribute("role", "dialog");
+  panel.setAttribute("aria-label", "Vacations At Destin booking assistant");
+  panel.innerHTML =
+    '<div class="vadc-head"><div><p class="vadc-title">Mr Destina</p>' +
+    '<p class="vadc-sub">Your 24/7 AI beach concierge for Vacations At Destin</p>' +
+    '<span class="vadc-avatar-wrap"><img class="vadc-avatar" alt="Mr Destina" src="' + AVATAR_URL + '" onerror="this.style.display=\'none\'"><span class="vadc-dot"></span></span></div>' +
+    '<button class="vadc-close" aria-label="Close chat">&times;</button></div>' +
+    '<div class="vadc-msgs"></div>' +
+    '<form class="vadc-form"><textarea class="vadc-input" rows="1" maxlength="2000" placeholder="e.g. 2-bedroom near the beach, June 12–15, 6 guests" aria-label="Type your message"></textarea>' +
+    '<button class="vadc-send" type="submit">Send</button></form>' +
+    '<div class="vadc-note">Prices and availability are confirmed at booking. Never share payment details here.</div>';
+
+  document.body.appendChild(btn);
+  document.body.appendChild(panel);
+
+  var teaser = document.createElement("div");
+  teaser.className = "vadc-teaser";
+  teaser.setAttribute("role", "button");
+  teaser.setAttribute("aria-label", "Chat with Mr Destina");
+  teaser.innerHTML =
+    '<span class="vadc-badge">1</span>' +
+    '<button class="vadc-teaser-x" aria-label="Dismiss">&times;</button>' +
+    '<b>Need help finding a condo?</b><br>Chat with Mr Destina \u2014 live availability and exact prices, 24/7.';
+  document.body.appendChild(teaser);
+  var teaserDone = false;
+  try { teaserDone = sessionStorage.getItem("vadcTeaserSeen") === "1"; } catch (e) {}
+  function hideTeaser() {
+    teaser.classList.remove("vadc-show");
+    try { sessionStorage.setItem("vadcTeaserSeen", "1"); } catch (e) {}
+  }
+  teaser.addEventListener("click", function () { hideTeaser(); toggle(true); });
+  teaser.querySelector(".vadc-teaser-x").addEventListener("click", function (e) { e.stopPropagation(); hideTeaser(); });
+  setTimeout(function () {
+    if (!teaserDone && !panel.classList.contains("vadc-open")) teaser.classList.add("vadc-show");
+  }, 10000);
+
+  var msgsEl = panel.querySelector(".vadc-msgs");
+  var input = panel.querySelector(".vadc-input");
+  var sendBtn = panel.querySelector(".vadc-send");
+  var form = panel.querySelector(".vadc-form");
+  var history = [];
+  var greeted = false;
+  var busy = false;
+
+  function esc(s) {
+    return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+  function render(text) {
+    var html = esc(text);
+    html = html.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+    html = html.replace(/(^|[\s(])(https?:\/\/[^\s<]+)/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>');
+    html = html.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+    return html;
+  }
+  function addMsg(role, text) {
+    var div = document.createElement("div");
+    div.className = "vadc-msg " + (role === "user" ? "vadc-user" : "vadc-bot");
+    div.innerHTML = render(text);
+    msgsEl.appendChild(div);
+    msgsEl.scrollTop = msgsEl.scrollHeight;
+    return div;
+  }
+  // Carry the conversation across visits in the same browser (user request,
+  // Nov 30, 2026): persist the message history in localStorage and restore
+  // it on load, so a returning visitor picks up where they left off.
+  // Histories older than 14 days are discarded.
+  var HISTORY_KEY = "vadcHistoryV1";
+  function saveHistory() {
+    try {
+      localStorage.setItem(HISTORY_KEY, JSON.stringify({ at: Date.now(), messages: history.slice(-20) }));
+    } catch (e) {}
+  }
+  (function restoreHistory() {
+    try {
+      var raw = localStorage.getItem(HISTORY_KEY);
+      if (!raw) return;
+      var saved = JSON.parse(raw);
+      if (!saved || !saved.at || Date.now() - saved.at > 14 * 24 * 3600 * 1000) return;
+      if (!Array.isArray(saved.messages) || !saved.messages.length) return;
+      history = saved.messages.filter(function (m) {
+        return m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string";
+      }).slice(-20);
+      if (!history.length) return;
+      greeted = true;
+      history.forEach(function (m) { addMsg(m.role, m.content); });
+    } catch (e) {}
+  })();
+  function setTyping(on) {
+    var t = msgsEl.querySelector(".vadc-typing");
+    if (on && !t) {
+      t = document.createElement("div");
+      t.className = "vadc-typing";
+      t.textContent = "Typing…";
+      msgsEl.appendChild(t);
+      msgsEl.scrollTop = msgsEl.scrollHeight;
+    } else if (!on && t) {
+      t.remove();
+    }
+  }
+  function toggle(open) {
+    var willOpen = typeof open === "boolean" ? open : !panel.classList.contains("vadc-open");
+    panel.classList.toggle("vadc-open", willOpen);
+    if (willOpen) { hideTeaser();
+      if (!greeted) {
+        greeted = true;
+        addMsg("assistant", "Hi! This is Mr Destina, your AI beach concierge for Vacations At Destin. I can check live availability and exact prices for our condos at Pelican Beach, Waterscape, Majestic Sun and Sandestin — any time, day or night. What dates are you thinking, and how many guests?");
+      }
+      setTimeout(function () { input.focus(); }, 60);
+    }
+  }
+  btn.addEventListener("click", function () { toggle(); });
+  panel.querySelector(".vadc-close").addEventListener("click", function () { toggle(false); });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape") toggle(false); });
+
+  form.addEventListener("submit", function (e) {
+    e.preventDefault();
+    var text = input.value.trim();
+    if (!text || busy) return;
+    busy = true;
+    sendBtn.disabled = true;
+    input.value = "";
+    addMsg("user", text);
+    history.push({ role: "user", content: text });
+    if (history.length > 20) history = history.slice(-20);
+    saveHistory();
+    setTyping(true);
+    fetch(WORKER_CHAT_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ messages: history })
+    })
+      .then(function (r) { return r.json().catch(function () { return {}; }); })
+      .then(function (data) {
+        setTyping(false);
+        var reply = (data && data.reply) ||
+          "I'm sorry — I couldn't answer just now. You can browse and book all our condos at https://www.vacationsatdestin.com/properties or email bookings@vacationsatdestin.com.";
+        addMsg("assistant", reply);
+        history.push({ role: "assistant", content: reply });
+        saveHistory();
+      })
+      .catch(function () {
+        setTyping(false);
+        addMsg("assistant", "I'm sorry — the chat couldn't connect just now. You can browse and book all our condos at https://www.vacationsatdestin.com/properties or email bookings@vacationsatdestin.com.");
+      })
+      .finally(function () {
+        busy = false;
+        sendBtn.disabled = false;
+        input.focus();
+      });
+  });
+  input.addEventListener("keydown", function (e) {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      form.requestSubmit();
+    }
+  });
+  }
+  if (document.body) { init(); }
+  else { document.addEventListener("DOMContentLoaded", init); }
+})();
+</script>
