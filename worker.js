@@ -978,16 +978,43 @@ const toolsImpl = {
         available.push(summary);
       }
     }
+    // Resort filter (added Dec 1, 2026): the chat tool previously exposed no
+    // resort argument, so a resort-specific request could not be filtered
+    // server-side and the model substituted other resorts' condos (the full
+    // audit's Waterscape failure). When the guest named a resort, keep only
+    // that resort's condos — same matching as suggest_flexible_stays.
+    const resortText =
+      typeof args.resort === "string" ? args.resort.trim().toLowerCase() : "";
+    const resortKeys = new Set();
+    if (resortText) {
+      if (resortText.includes("pelican")) resortKeys.add("pelican");
+      if (resortText.includes("waterscape")) resortKeys.add("waterscape");
+      if (resortText.includes("majestic") || resortText.includes("seascape")) resortKeys.add("majestic");
+      if (resortText.includes("grand")) resortKeys.add("grand");
+      if (resortText.includes("bahia")) resortKeys.add("bahia");
+      if (resortText.includes("elation")) resortKeys.add("elation");
+      if (resortText.includes("luau")) resortKeys.add("luau");
+      if (resortText.includes("sandestin"))
+        for (const k of ["grand", "bahia", "elation", "luau"]) resortKeys.add(k);
+    }
+    let resortNote = "";
+    let filteredAvailable = available;
+    if (resortKeys.size) {
+      filteredAvailable = available.filter((s) => resortKeys.has(PROPERTY_LOCATION[s.id]));
+      resortNote = filteredAvailable.length
+        ? " RESORT FILTER APPLIED: the available list contains ONLY condos at the resort the guest named (" + args.resort + "). Present only these."
+        : " RESORT FILTER APPLIED: NO condo at the resort the guest named (" + args.resort + ") is available for these dates. Tell the guest exactly that — nothing is available at that resort for those dates — and ASK whether they want to see other resorts before showing any. Do not present other resorts' condos in this answer.";
+    }
     if (bedroomFallbackNote) {
-      available.sort((a, b) => (b.bedrooms || 0) - (a.bedrooms || 0) || (b.max_guests || 0) - (a.max_guests || 0));
+      filteredAvailable.sort((a, b) => (b.bedrooms || 0) - (a.bedrooms || 0) || (b.max_guests || 0) - (a.max_guests || 0));
     }
     return {
       arrival,
       departure,
       nights: nightsBetween(arrival, departure),
       guests: guests || null,
-      available_count: available.length,
-      available: available.map((s) => ({
+      available_count: filteredAvailable.length,
+      available: filteredAvailable.map((s) => ({
         ...s,
         booking_link: prefillBookingUrl(
           s.booking_url,
@@ -997,7 +1024,7 @@ const toolsImpl = {
           Number.isInteger(children) && children > 0 ? children : undefined
         ),
       })),
-      note: "Each available condo's booking_link opens its booking page with these dates and, when you passed them, the party's adults/children counts already filled in — use booking_link when you link a condo from this search. Prices are NOT included here. Use get_quote for each property the guest is interested in to show exact totals. If a later message no longer shows property IDs, pass the property's exact name to get_quote / get_property_details instead." + (bedroomFallbackNote || ""),
+      note: "Each available condo's booking_link opens its booking page with these dates and, when you passed them, the party's adults/children counts already filled in — use booking_link when you link a condo from this search. Prices are NOT included here. Use get_quote for each property the guest is interested in to show exact totals. If a later message no longer shows property IDs, pass the property's exact name to get_quote / get_property_details instead." + (bedroomFallbackNote || "") + resortNote,
     };
   },
 
@@ -1518,8 +1545,9 @@ const TOOL_DEFS = [
         adults: { type: ["integer", "null"], description: "Number of adults in the party when the guest has said it, else null. Pass this so the booking links carry the adult count into the booking page." },
         children: { type: ["integer", "null"], description: "Number of children in the party when the guest has said it (0 if they said none), else null. Pass this so the booking links carry the child count into the booking page." },
         bedrooms_min: { type: ["integer", "null"], description: "Minimum bedrooms, or null if any" },
+        resort: { type: ["string", "null"], description: "The resort or area the guest named, e.g. 'Waterscape', 'Pelican Beach', 'Majestic Sun', 'Sandestin', 'Grand Sandestin', 'Bahia', 'Elation', 'Luau' — or null if the guest did not name one. ALWAYS pass it when the guest names a resort or area: the results are then filtered to that resort only." },
       },
-      required: ["arrival", "departure", "guests", "adults", "children", "bedrooms_min"],
+      required: ["arrival", "departure", "guests", "adults", "children", "bedrooms_min", "resort"],
       additionalProperties: false,
     },
     strict: true,
